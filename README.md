@@ -18,20 +18,77 @@ criado com esse PAT.
    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
 
-### Rodar (dev)
+### Versões fixadas
+
+| Ferramenta | Versão | Onde está fixada |
+|---|---|---|
+| Python | 3.12 | `.python-version`, `Dockerfile` |
+| Node | 22 (aceita 20.19+ ou 22.12+, exigência do Vite 8) | `frontend/.nvmrc`, `engines` do `frontend/package.json` |
+| PostgreSQL | 17 | `docker-compose.yml` |
+| Dependências Python | versões exatas | `requirements.txt` e `requirements-dev.txt` (gerados) |
+| Dependências do frontend | versões exatas | `frontend/package-lock.json` |
+
+As dependências Python diretas ficam em `requirements.in` (produção) e
+`requirements-dev.in` (testes). Os `.txt` são gerados com o
+[pip-tools](https://pip-tools.readthedocs.io/) e **não devem ser editados à mão**.
+Para adicionar ou atualizar uma dependência, edite o `.in` e regenere em Python 3.12:
+
+```bash
+docker run --rm -v "$PWD:/src" -w /src python:3.12-slim sh -c \
+  "pip install -q pip-tools==7.5.2 && \
+   pip-compile -q --strip-extras --no-emit-index-url -o requirements.txt requirements.in && \
+   pip-compile -q --strip-extras --no-emit-index-url -o requirements-dev.txt requirements-dev.in"
+```
+
+### Rodar (dev) com Docker — recomendado
+
+Pré-requisito: Docker com Compose v2.24+.
+
+```bash
+cp .env.example .env              # opcional: preencha OAuth e segredos para fazer login
+docker compose up --build         # PostgreSQL + backend (:8000) + frontend (:5173)
+```
+
+- Abra `http://localhost:5173`. O backend aplica as migrações ao subir.
+- Testes do backend: `docker compose run --rm backend pytest`
+- Migrações no PostgreSQL: `docker compose run --rm backend alembic upgrade head`
+- Parar: `docker compose down` (o banco fica no volume `pgdata`; `down -v` apaga).
+- Portas ocupadas? Use `POSTGRES_PORT`, `BACKEND_PORT` ou `FRONTEND_PORT`
+  (ex.: `POSTGRES_PORT=5433 docker compose up`).
+
+### Rodar (dev) sem Docker
+
+Requer Python 3.12 e Node 22.
 
 ```bash
 # backend
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 python -m pip install -r requirements-dev.txt
-alembic upgrade head                       # cria/atualiza o banco (SQLite por padrão)
+pytest                                     # testes do backend
+alembic upgrade head                       # SQLite por padrão; veja DATABASE_URL no .env
 uvicorn backend.app.main:app --reload --port 8000
 
 # frontend (outro terminal) — o Vite faz proxy de /api para :8000
-cd frontend && npm install && npm run dev
+cd frontend && npm ci && npm run dev
 ```
+
+Para usar o PostgreSQL do compose com o backend local: `docker compose up -d db` e,
+no `.env`, `DATABASE_URL=postgresql+psycopg://roadmap:roadmap@localhost:5432/roadmap`.
 
 Abra `http://localhost:5173`, entre com o GitHub, configure o PAT no perfil
 (`repo` + `project`) e crie o roadmap pelo wizard.
+
+### Verificações do frontend
+
+```bash
+cd frontend
+npm run lint           # ESLint
+npm run format:check   # Prettier
+npm run build          # build de produção
+```
+
+As mesmas verificações e os testes do backend rodam na integração contínua
+(`.github/workflows/ci.yml`); veja `docs/ci.md`.
 
 ### Multi-tenant e dashboards
 

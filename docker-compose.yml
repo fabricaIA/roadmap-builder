@@ -1,0 +1,64 @@
+# Ambiente de desenvolvimento: PostgreSQL + backend (FastAPI) + frontend (Vite).
+#
+#   docker compose up --build          # sobe tudo
+#   docker compose up -d db            # só o PostgreSQL (backend/frontend rodando local)
+#   docker compose run --rm backend pytest
+#
+# Segredos e OAuth vêm do arquivo .env (opcional; copie de .env.example).
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: roadmap
+      POSTGRES_PASSWORD: roadmap
+      POSTGRES_DB: roadmap
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U roadmap -d roadmap"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://roadmap:roadmap@db:5432/roadmap
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload"
+    volumes:
+      - ./backend:/app/backend
+      - ./alembic:/app/alembic
+      - ./scripts:/app/scripts
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm ci --no-audit --no-fund && npm run dev -- --host 0.0.0.0"
+    environment:
+      # Vazio = usa o proxy do Vite (mesma origem, cookie de sessão funciona).
+      VITE_API_URL: ""
+      VITE_PROXY_TARGET: http://backend:8000
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  frontend_node_modules:

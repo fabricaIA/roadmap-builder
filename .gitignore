@@ -31,3 +31,6 @@ dist-ssr/
 *.log
 .DS_Store
 Thumbs.db
+
+# Chaves privadas (ex.: GitHub App) nunca no repositório
+*.pem
